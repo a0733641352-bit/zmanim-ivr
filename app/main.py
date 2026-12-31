@@ -1,23 +1,30 @@
 from datetime import date
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
-from .db import init_db, connect, get_caller, save_caller, search_settlements
+from .db import init_db, connect, get_caller, save_caller, search_settlements, placeholder
 from .schemas import ZmanimRequest, CallerSettings
 from .calculator import calculate_for_location
 
-app = FastAPI(title="זמני היום – מערכת טלפונית", version="0.1.0")
+app = FastAPI(title="זמני היום – מערכת טלפונית", version="0.1.1")
+
 
 @app.on_event("startup")
 def startup():
     init_db()
 
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "zmanim-ivr", "version": "0.1.0"}
+    # Verify the configured database is reachable, not merely that FastAPI started.
+    with connect() as db:
+        db.execute("SELECT 1")
+    return {"status": "ok", "service": "zmanim-ivr", "version": "0.1.1"}
+
 
 @app.get("/api/settlements")
 def settlements(q: str = Query(min_length=1), limit: int = 20):
     return {"items": search_settlements(q, min(max(limit, 1), 100))}
+
 
 @app.post("/api/settings")
 def update_settings(payload: CallerSettings):
@@ -25,14 +32,19 @@ def update_settings(payload: CallerSettings):
                 settlement_name=payload.settlement_name, calculation_method=payload.calculation_method)
     return {"status": "saved"}
 
+
 @app.get("/api/settings/{phone}")
 def read_settings(phone: str):
     return get_caller(phone) or {"phone": phone, "settlement_code": None, "calculation_method": "gra"}
 
+
 @app.post("/api/zmanim")
 def zmanim(payload: ZmanimRequest):
     with connect() as db:
-        row = db.execute("SELECT * FROM settlements WHERE code=?", (payload.settlement_code,)).fetchone()
+        row = db.execute(
+            f"SELECT * FROM settlements WHERE code={placeholder()}",
+            (payload.settlement_code,),
+        ).fetchone()
     if not row:
         raise HTTPException(404, "היישוב לא נמצא במאגר. יש לטעון את קובץ היישובים.")
     if row["latitude"] is None or row["longitude"] is None or not row["coordinates_verified"]:
@@ -45,6 +57,7 @@ def zmanim(payload: ZmanimRequest):
     return {"settlement": row["name_he"], "date": payload.date.isoformat(),
             "method": payload.method, "zmanim": result}
 
+
 @app.get("/api/calendar/{settlement_code}/{year}")
 def annual_calendar(settlement_code: str, year: int, month: int | None = None):
     if year < 1 or year > 9999:
@@ -53,6 +66,7 @@ def annual_calendar(settlement_code: str, year: int, month: int | None = None):
         raise HTTPException(400, "חודש לא תקין")
     return {"settlement_code": settlement_code, "year": year, "month": month,
             "status": "calendar_index_ready", "note": "חישוב לוח מלא יתווסף בשלב הבא"}
+
 
 @app.get("/yemot", response_class=PlainTextResponse)
 async def yemot(request: Request):
