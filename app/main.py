@@ -89,6 +89,6 @@ async def yemot(request: Request):
             pass
 
     return PlainTextResponse(
-        content=f"id_list_message=t-{greeting}",
+        content=f"id_list_message=t-{greeting}&",
         media_type="text/plain; charset=utf-8",
     )
